@@ -1,0 +1,1094 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#090d16" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <link rel="manifest" href="./manifest.json" />
+  <title>b.stage POP 離線聊天室</title>
+  <style>
+    :root {
+      --outer-bg: #090d16;
+      --panel-bg: #111827;
+      --border: rgba(255,255,255,0.12);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --warn-bg: rgba(245, 158, 11, 0.95);
+      --ok-bg: rgba(15, 23, 42, 0.94);
+      --frame-w: 440px;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0; height: 100%; width: 100%; overflow: hidden;
+      background: var(--outer-bg); color: var(--text);
+      font-family: "Segoe UI", "Microsoft JhengHei", -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    /* 歡迎 / 匯入備份包畫面（僅 GitHub Pages 空殼尚未匯入時顯示） */
+    .vault-screen {
+      position: fixed; inset: 0; z-index: 60;
+      display: none; align-items: center; justify-content: center;
+      padding: 20px;
+      background: radial-gradient(circle at top, #172554 0%, #090d16 70%);
+      overflow-y: auto;
+    }
+    .vault-screen.show { display: flex; }
+    .vault-card {
+      width: min(460px, 100%);
+      background: #111827;
+      border: 1px solid #334155;
+      border-radius: 18px;
+      padding: 24px 20px;
+      box-shadow: 0 24px 64px rgba(0,0,0,0.7);
+      text-align: center;
+    }
+    .vault-card h1 { margin: 0 0 8px; font-size: 20px; }
+    .vault-sub { font-size: 13px; color: var(--muted); line-height: 1.55; margin-bottom: 16px; }
+    .privacy-pill {
+      display: inline-block;
+      background: #052e16; border: 1px solid #166534; color: #86efac;
+      font-size: 12px; padding: 5px 12px; border-radius: 999px; margin-bottom: 16px;
+    }
+    .vault-drop {
+      border: 2px dashed #38bdf8;
+      background: rgba(56, 189, 248, 0.08);
+      border-radius: 14px;
+      padding: 20px 14px;
+      margin-bottom: 14px;
+    }
+    .vault-btn-big {
+      width: 100%;
+      padding: 13px 16px;
+      border-radius: 12px;
+      border: none;
+      background: var(--accent);
+      color: #082f49;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .vault-btn-big:disabled { opacity: 0.5; cursor: not-allowed; }
+    .vault-prog {
+      width: 100%; height: 10px; background: #0f172a; border-radius: 999px;
+      overflow: hidden; border: 1px solid #334155; margin: 12px 0 6px; display: none;
+    }
+    .vault-prog.show { display: block; }
+    .vault-prog-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #38bdf8, #22c55e); transition: width 0.15s; }
+    .vault-status { font-size: 12.5px; color: #bae6fd; min-height: 18px; }
+    .vault-list { text-align: left; margin-top: 14px; display: grid; gap: 8px; }
+    .vault-item {
+      background: #0f172a; border: 1px solid #334155; border-radius: 10px;
+      padding: 10px 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    }
+
+    /* 主聊天室介面 */
+    .app-shell {
+      display: flex; height: 100dvh; width: 100vw;
+      justify-content: center; align-items: stretch; position: relative;
+    }
+    .desktop-sidebar {
+      width: 310px; background: var(--panel-bg); border-right: 1px solid var(--border);
+      display: flex; flex-direction: column; flex-shrink: 0; z-index: 20;
+    }
+    .sb-head { padding: 14px 16px; border-bottom: 1px solid var(--border); }
+    .sb-head h2 { margin: 0 0 4px; font-size: 15px; }
+    .sb-meta { font-size: 12px; color: var(--muted); line-height: 1.45; }
+    .sb-controls { padding: 12px 16px; border-bottom: 1px solid var(--border); display: grid; gap: 8px; }
+    .date-row { display: flex; gap: 6px; }
+    input[type="date"] {
+      flex: 1; background: #0f172a; color: var(--text); border: 1px solid #334155;
+      border-radius: 8px; padding: 7px 10px; font-size: 13px; color-scheme: dark;
+    }
+    .btn {
+      border: 1px solid rgba(255,255,255,0.16); background: rgba(30, 41, 59, 0.92); color: var(--text);
+      border-radius: 8px; padding: 7px 11px; font-size: 12.5px; font-weight: 600; cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center; gap: 5px; white-space: nowrap;
+    }
+    .btn:hover { background: rgba(51, 65, 85, 0.95); }
+    .btn-accent { background: var(--accent); color: #082f49; border-color: var(--accent); }
+    .btn-danger { background: #991b1b; color: #fecaca; border-color: #ef4444; }
+    .date-list-scroll { flex: 1; overflow-y: auto; padding: 10px 14px 20px; }
+    .month-group { margin-bottom: 14px; }
+    .month-title {
+      font-size: 12px; font-weight: 700; color: var(--accent); margin-bottom: 6px;
+      position: sticky; top: 0; background: var(--panel-bg); padding: 3px 0;
+    }
+    .day-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+    .day-pill {
+      background: #0f172a; border: 1px solid #334155; color: #e2e8f0; border-radius: 7px;
+      padding: 5px 8px; font-size: 12px; cursor: pointer; font-family: Consolas, monospace;
+    }
+    .day-pill:hover { border-color: var(--accent); color: var(--accent); }
+    .day-pill.active { background: var(--accent); color: #082f49; border-color: var(--accent); font-weight: 700; }
+
+    .stage-wrap {
+      flex: 1; display: flex; justify-content: center; align-items: center;
+      padding: 12px; overflow: hidden;
+      background: radial-gradient(circle at top, #172033 0%, #090d16 70%);
+    }
+    .phone-viewport {
+      width: min(var(--frame-w), 100%); height: 100%; max-height: 940px;
+      border-radius: 22px; border: 1px solid rgba(255,255,255,0.16);
+      box-shadow: 0 24px 64px rgba(0,0,0,0.65); overflow: hidden;
+      position: relative; display: flex; flex-direction: column; background: #141414;
+    }
+    .phone-viewport.wide-mode { --frame-w: 620px; max-height: 100%; border-radius: 14px; }
+
+    .fixed-bg-layer {
+      position: absolute; inset: 0; background-size: cover;
+      background-position: center center; background-repeat: no-repeat;
+      z-index: 0; pointer-events: none; transition: opacity 0.15s ease;
+    }
+    .phone-viewport.mode-raw .fixed-bg-layer { opacity: 0; }
+
+    .chat-header {
+      position: relative; z-index: 10;
+      padding: calc(10px + env(safe-area-inset-top, 0px)) 12px 10px;
+      background: linear-gradient(180deg, rgba(12, 14, 20, 0.88) 0%, rgba(12, 14, 20, 0.58) 78%, rgba(12, 14, 20, 0.0) 100%);
+      backdrop-filter: blur(6px);
+      display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-shrink: 0;
+    }
+    .hdr-left { min-width: 0; display: flex; flex-direction: column; }
+    .hdr-title-row { display: flex; align-items: center; gap: 6px; }
+    .hdr-name { font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 4px rgba(0,0,0,0.75); }
+    .hdr-sub { font-size: 11px; color: rgba(255,255,255,0.84); text-shadow: 0 1px 3px rgba(0,0,0,0.75); display: flex; align-items: center; gap: 5px; }
+    .live-date-chip {
+      display: inline-block; background: rgba(0,0,0,0.58); border: 1px solid rgba(255,255,255,0.22);
+      padding: 1px 7px; border-radius: 999px; font-size: 11px; font-family: Consolas, monospace; color: #7dd3fc;
+    }
+    .hdr-actions { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+    .icon-btn {
+      background: rgba(15, 23, 42, 0.76); border: 1px solid rgba(255,255,255,0.22); color: #fff;
+      border-radius: 999px; padding: 6px 8px; font-size: 12px; font-weight: 600; cursor: pointer;
+      display: inline-flex; align-items: center; gap: 3px;
+    }
+    .icon-btn.active { background: rgba(56, 189, 248, 0.92); color: #082f49; border-color: var(--accent); }
+    .mobile-only { display: none; }
+
+    .chat-scroller {
+      position: relative; z-index: 2; flex: 1;
+      overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch;
+    }
+    .chat-scroller::-webkit-scrollbar { width: 5px; }
+    .chat-scroller::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.28); border-radius: 999px; }
+    .chat-stream { position: relative; width: 100%; }
+    .tile-slot { position: relative; width: 100%; overflow: hidden; line-height: 0; }
+    .tile-slot img { width: 100%; height: 100%; display: block; user-select: none; -webkit-user-drag: none; }
+
+    .jump-highlight {
+      position: absolute; left: 10%; right: 10%; height: 38px; border-radius: 999px;
+      border: 2px solid #38bdf8; background: rgba(56, 189, 248, 0.22);
+      box-shadow: 0 0 18px rgba(56, 189, 248, 0.65); pointer-events: none;
+      opacity: 0; transition: opacity 0.4s ease; z-index: 6;
+    }
+    .jump-highlight.show { opacity: 1; }
+
+    .timeline-bar {
+      position: relative; z-index: 10; background: rgba(15, 18, 26, 0.95);
+      border-top: 1px solid rgba(255,255,255,0.12);
+      padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px)); flex-shrink: 0;
+    }
+    .scrub-top { display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: var(--muted); margin-bottom: 4px; gap: 6px; }
+    .scrub-row { display: flex; align-items: center; gap: 8px; }
+    .scrub-btn {
+      background: #1e293b; border: 1px solid #334155; color: #e2e8f0;
+      border-radius: 6px; padding: 5px 8px; font-size: 11.5px; cursor: pointer;
+    }
+    input[type="range"] { flex: 1; accent-color: var(--accent); cursor: pointer; height: 24px; margin: 0; }
+    .scrub-bubble {
+      position: absolute; bottom: 68px; left: 50%; transform: translateX(-50%);
+      background: rgba(8, 47, 73, 0.95); border: 1px solid var(--accent); color: #e0f2fe;
+      padding: 6px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 600;
+      pointer-events: none; opacity: 0; transition: opacity 0.15s; white-space: nowrap; z-index: 15;
+    }
+    .scrub-bubble.show { opacity: 1; }
+
+    .toast {
+      position: absolute; top: 64px; left: 12px; right: 12px; z-index: 25;
+      padding: 10px 13px; border-radius: 10px; font-size: 12.5px; font-weight: 600; line-height: 1.45;
+      background: var(--ok-bg); border: 1px solid rgba(56, 189, 248, 0.55); color: #e0f2fe;
+      box-shadow: 0 10px 26px rgba(0,0,0,0.5); opacity: 0; transform: translateY(-8px);
+      pointer-events: none; transition: opacity 0.2s, transform 0.2s;
+    }
+    .toast.warn { background: var(--warn-bg); border-color: #fef08a; color: #291400; }
+    .toast.show { opacity: 1; transform: translateY(0); }
+
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(2, 6, 23, 0.88); z-index: 50;
+      display: none; align-items: center; justify-content: center; padding: 14px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-card {
+      background: #0f172a; border: 1px solid #334155; border-radius: 14px;
+      width: min(580px, 100%); max-height: 92dvh; display: flex; flex-direction: column; overflow: hidden;
+    }
+    .modal-head { padding: 12px 14px; border-bottom: 1px solid #334155; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .modal-head h3 { margin: 0; font-size: 14.5px; }
+    .modal-body { padding: 12px 14px; overflow-y: auto; flex: 1; }
+    .raw-img-wrap {
+      background: #020617; border: 1px solid #334155; border-radius: 10px;
+      padding: 8px; text-align: center; overflow: auto; max-height: 60dvh;
+    }
+    .raw-img-wrap img { max-width: 100%; height: auto; border-radius: 6px; cursor: zoom-in; }
+    .raw-img-wrap.zoomed img { max-width: none; width: auto; cursor: zoom-out; }
+    .raw-kv {
+      display: grid; grid-template-columns: 78px 1fr; gap: 4px 8px; font-size: 12px;
+      margin-top: 10px; font-family: Consolas, monospace; color: #cbd5e1; word-break: break-all;
+    }
+    .raw-kv .k { color: var(--muted); font-family: inherit; }
+    .modal-foot { padding: 10px 14px; border-top: 1px solid #334155; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+    @media (max-width: 820px) {
+      .desktop-sidebar { display: none; }
+      .mobile-only { display: inline-flex; }
+      .stage-wrap { padding: 0; }
+      .phone-viewport, .phone-viewport.wide-mode {
+        width: 100vw; height: 100dvh; max-height: none; border-radius: 0; border: none; box-shadow: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- 方案 A：手機／GitHub Pages 本機備份包管理與匯入畫面 -->
+  <div class="vault-screen" id="vaultScreen">
+    <div class="vault-card">
+      <h1>b.stage POP 離線聊天室</h1>
+      <div class="privacy-pill">🔒 100% 本機私密儲存・資料絕不上傳任何伺服器</div>
+      <div class="vault-sub">
+        請選取您下載到手機的備份包（<code>doran_mobile_pack.zip</code> 或含原圖版 <code>_full_raw.zip</code>）。<br />
+        <strong>只需匯入一次</strong>，之後每次點開此網頁（或桌面捷徑）即可永久離線秒開！
+      </div>
+      <div class="vault-drop">
+        <input type="file" id="zipFileInput" accept=".zip,application/zip,application/octet-stream" style="display:none;" />
+        <button class="vault-btn-big" id="btnPickZip">📥 選擇並匯入備份包 (.zip)</button>
+        <div class="vault-prog" id="vaultProg"><div class="vault-prog-fill" id="vaultProgFill"></div></div>
+        <div class="vault-status" id="vaultStatus"></div>
+      </div>
+      <div class="vault-list" id="vaultSavedList"></div>
+      <div style="margin-top:12px;">
+        <button class="btn" id="btnVaultClose" style="display:none;width:100%;">返回目前聊天室</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 主離線聊天室 -->
+  <div class="app-shell">
+    <aside class="desktop-sidebar">
+      <div class="sb-head">
+        <h2 id="sbTitle">b.stage POP 離線聊天室</h2>
+        <div class="sb-meta" id="sbMeta">載入中...</div>
+      </div>
+      <div class="sb-controls">
+        <div class="date-row">
+          <input type="date" id="deskDateInput" />
+          <button class="btn btn-accent" id="deskDateGo">跳轉</button>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button class="btn" id="btnDeskMode" style="flex:1;">🐶 固定背景模式</button>
+          <button class="btn" id="btnDeskWidth">↔ 寬版</button>
+        </div>
+        <button class="btn" id="btnDeskRaw">🖼️ 查看目前位置完整原圖</button>
+        <button class="btn" id="btnDeskVault" style="display:none;">📥 備份包管理 / 匯入更新</button>
+      </div>
+      <div class="date-list-scroll" id="deskDateList"></div>
+    </aside>
+
+    <section class="stage-wrap">
+      <div class="phone-viewport mode-fixed" id="phoneViewport">
+        <div class="fixed-bg-layer" id="fixedBgLayer"></div>
+
+        <header class="chat-header">
+          <div class="hdr-left">
+            <div class="hdr-title-row">
+              <span class="hdr-name" id="hdrTitle">최현준임</span>
+              <span class="live-date-chip" id="liveDateChip">--</span>
+            </div>
+            <div class="hdr-sub">
+              <span id="hdrSubtitle">離線保存版</span>
+              <span>·</span>
+              <span id="hdrModeLabel">固定背景</span>
+            </div>
+          </div>
+          <div class="hdr-actions">
+            <button class="icon-btn mobile-only" id="btnMobDate">📅 日期</button>
+            <button class="icon-btn active" id="btnHdrMode" title="切換固定背景 / 原始拼接（保留閱讀位置）">🐶 固定背景</button>
+            <button class="icon-btn" id="btnHdrRaw" title="查看目前位置完整原圖">🖼️ 原圖</button>
+            <button class="icon-btn" id="btnHdrVault" style="display:none;" title="匯入或管理手機本機備份包">⚙️</button>
+          </div>
+        </header>
+
+        <div class="toast" id="toastBox"></div>
+
+        <div class="chat-scroller" id="chatScroller">
+          <div class="chat-stream" id="chatStream">
+            <div class="jump-highlight" id="jumpHighlight"></div>
+          </div>
+        </div>
+
+        <div class="scrub-bubble" id="scrubBubble">--</div>
+
+        <footer class="timeline-bar">
+          <div class="scrub-top">
+            <span id="scrubLeftInfo">起點：--</span>
+            <span id="scrubCenterInfo">第 -- / -- 頁</span>
+            <span id="scrubRightInfo">終點：--</span>
+          </div>
+          <div class="scrub-row">
+            <button class="scrub-btn" id="btnJumpStart">⏮ 最早</button>
+            <input type="range" id="timelineSlider" min="0" max="10000" value="0" />
+            <button class="scrub-btn" id="btnJumpEnd">最新 ⏭</button>
+          </div>
+        </footer>
+      </div>
+    </section>
+  </div>
+
+  <!-- 手機日期抽屜 -->
+  <div class="modal-backdrop" id="dateModal">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>📅 依日期跳轉對話</h3>
+        <button class="btn" id="btnCloseDateModal">關閉 ✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="date-row" style="margin-bottom:10px;">
+          <input type="date" id="mobDateInput" />
+          <button class="btn btn-accent" id="mobDateGo">跳轉</button>
+        </div>
+        <div style="font-size:12px;color:var(--muted);margin-bottom:10px;">
+          若所選日期沒有訊息紀錄，會自動跳轉至下一個有紀錄的日期並顯示提示。
+        </div>
+        <div id="mobDateList" style="max-height:55dvh;overflow-y:auto;"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 原圖核對 Lightbox -->
+  <div class="modal-backdrop" id="rawModal">
+    <div class="modal-card" style="width:min(680px, 100%);">
+      <div class="modal-head">
+        <h3 id="rawModalTitle">原始無損截圖核對</h3>
+        <button class="btn" id="btnCloseRawModal">關閉 ✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="rawModeNote" style="display:none;background:#451a03;border:1px solid #92400e;color:#fde68a;padding:8px 10px;border-radius:8px;font-size:12px;margin-bottom:8px;"></div>
+        <div class="raw-img-wrap" id="rawImgWrap" title="點擊切換 1:1 放大">
+          <img id="rawModalImg" alt="原始截圖" />
+        </div>
+        <div class="raw-kv" id="rawModalMeta"></div>
+      </div>
+      <div class="modal-foot">
+        <div style="display:flex;gap:6px;">
+          <button class="btn" id="btnRawPrev">◀ 較早一頁</button>
+          <button class="btn" id="btnRawNext">較晚一頁 ▶</button>
+        </div>
+        <div style="display:flex;gap:6px;">
+          <button class="btn" id="btnRawZoom">🔍 1:1 放大</button>
+          <a class="btn btn-accent" id="btnRawOpenTab" href="#" target="_blank" style="text-decoration:none;">另開圖片 ↗</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 若在電腦本機 offline_viewer 直接開啟，載入同資料夾的 viewer_data.js；在 GitHub Pages 上自動忽略 -->
+  <script src="viewer_data.js" onerror="window.__NO_LOCAL_DATA_JS__=true"></script>
+  <script>
+    (function () {
+      const el = (id) => document.getElementById(id);
+
+      // 註冊離線 PWA Service Worker（僅 HTTPS / localhost，不影響 file:// 直接雙擊）
+      if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "127.0.0.1" || location.hostname === "localhost")) {
+        navigator.serviceWorker.register("./sw.js").catch(() => {});
+      }
+
+      // ==================== IndexedDB 本機私密儲存庫（方案 A） ====================
+      const DB_NAME = "bstage_pop_offline_vault_v1";
+      let dbPromise = null;
+      function openVaultDB() {
+        if (dbPromise) return dbPromise;
+        dbPromise = new Promise((resolve, reject) => {
+          const req = indexedDB.open(DB_NAME, 1);
+          req.onupgradeneeded = () => {
+            const db = req.result;
+            if (!db.objectStoreNames.contains("packs")) db.createObjectStore("packs", { keyPath: "chatroom" });
+            if (!db.objectStoreNames.contains("blobs")) db.createObjectStore("blobs");
+          };
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error);
+        });
+        return dbPromise;
+      }
+
+      async function idbGetAllPacks() {
+        const db = await openVaultDB();
+        return new Promise((res, rej) => {
+          const req = db.transaction("packs", "readonly").objectStore("packs").getAll();
+          req.onsuccess = () => res(req.result || []);
+          req.onerror = () => rej(req.error);
+        });
+      }
+
+      async function idbPutPack(packMeta) {
+        const db = await openVaultDB();
+        return new Promise((res, rej) => {
+          const tx = db.transaction("packs", "readwrite");
+          tx.objectStore("packs").put(packMeta);
+          tx.oncomplete = () => res();
+          tx.onerror = () => rej(tx.error);
+        });
+      }
+
+      async function idbPutBlobBatch(items) {
+        const db = await openVaultDB();
+        return new Promise((res, rej) => {
+          const tx = db.transaction("blobs", "readwrite");
+          const store = tx.objectStore("blobs");
+          for (const [k, blob] of items) store.put(blob, k);
+          tx.oncomplete = () => res();
+          tx.onerror = () => rej(tx.error);
+        });
+      }
+
+      async function idbGetBlob(key) {
+        const db = await openVaultDB();
+        return new Promise((res, rej) => {
+          const req = db.transaction("blobs", "readonly").objectStore("blobs").get(key);
+          req.onsuccess = () => res(req.result || null);
+          req.onerror = () => rej(req.error);
+        });
+      }
+
+      async function idbDeleteChatroom(chatroom) {
+        const db = await openVaultDB();
+        const prefix = chatroom + "::";
+        await new Promise((res, rej) => {
+          const tx = db.transaction(["packs", "blobs"], "readwrite");
+          tx.objectStore("packs").delete(chatroom);
+          const bStore = tx.objectStore("blobs");
+          const range = IDBKeyRange.bound(prefix, prefix + "\uffff");
+          const curReq = bStore.openCursor(range);
+          curReq.onsuccess = () => {
+            const cur = curReq.result;
+            if (cur) { cur.delete(); cur.continue(); }
+          };
+          tx.oncomplete = () => res();
+          tx.onerror = () => rej(tx.error);
+        });
+      }
+
+      function guessMime(name) {
+        const low = name.toLowerCase();
+        if (low.endsWith(".webp")) return "image/webp";
+        if (low.endsWith(".png")) return "image/png";
+        if (low.endsWith(".jpg") || low.endsWith(".jpeg")) return "image/jpeg";
+        if (low.endsWith(".json")) return "application/json";
+        return "application/octet-stream";
+      }
+
+      // 純 JS 低記憶體 ZIP 讀取器（僅讀取中央目錄，逐檔串流不爆手機記憶體）
+      async function parseZipEntries(file) {
+        const tailSize = Math.min(file.size, 65557);
+        const tailBuf = await file.slice(file.size - tailSize, file.size).arrayBuffer();
+        const tv = new DataView(tailBuf);
+        let eocdOff = -1;
+        for (let i = tailBuf.byteLength - 22; i >= 0; i--) {
+          if (tv.getUint32(i, true) === 0x06054b50) { eocdOff = i; break; }
+        }
+        if (eocdOff < 0) throw new Error("這不是有效的 .zip 備份包檔案。");
+
+        const totalEntries = tv.getUint16(eocdOff + 10, true);
+        const cdSize = tv.getUint32(eocdOff + 12, true);
+        const cdOffset = tv.getUint32(eocdOff + 16, true);
+        const cdBuf = await file.slice(cdOffset, cdOffset + cdSize).arrayBuffer();
+        const cdView = new DataView(cdBuf);
+        const cdBytes = new Uint8Array(cdBuf);
+        const dec = new TextDecoder("utf-8");
+
+        const entries = [];
+        let pos = 0;
+        for (let i = 0; i < totalEntries; i++) {
+          if (cdView.getUint32(pos, true) !== 0x02014b50) break;
+          const method = cdView.getUint16(pos + 10, true);
+          const compSize = cdView.getUint32(pos + 20, true);
+          const nameLen = cdView.getUint16(pos + 28, true);
+          const extraLen = cdView.getUint16(pos + 30, true);
+          const commentLen = cdView.getUint16(pos + 32, true);
+          const localOff = cdView.getUint32(pos + 42, true);
+          const name = dec.decode(cdBytes.subarray(pos + 46, pos + 46 + nameLen));
+          if (!name.endsWith("/")) {
+            entries.push({ name, method, compSize, localOff });
+          }
+          pos += 46 + nameLen + extraLen + commentLen;
+        }
+        return entries;
+      }
+
+      async function readZipEntryBuffer(file, entry) {
+        const lhBuf = await file.slice(entry.localOff, entry.localOff + 30).arrayBuffer();
+        const lhv = new DataView(lhBuf);
+        const nLen = lhv.getUint16(26, true);
+        const eLen = lhv.getUint16(28, true);
+        const start = entry.localOff + 30 + nLen + eLen;
+        const rawBuf = await file.slice(start, start + entry.compSize).arrayBuffer();
+        if (entry.method === 0) return rawBuf;
+        if (entry.method === 8 && typeof DecompressionStream !== "undefined") {
+          const ds = new DecompressionStream("deflate-raw");
+          const resp = new Response(new Blob([rawBuf]).stream().pipeThrough(ds));
+          return await resp.arrayBuffer();
+        }
+        throw new Error(`不支援的壓縮方式 (method=${entry.method})，請使用本工具產出的 .zip 備份包。`);
+      }
+
+      async function importZipToVault(file) {
+        el("btnPickZip").disabled = true;
+        el("vaultProg").classList.add("show");
+        el("vaultProgFill").style.width = "3%";
+        el("vaultStatus").textContent = "正在解析備份包目錄...";
+
+        try {
+          if (navigator.storage && navigator.storage.persist) {
+            navigator.storage.persist().catch(() => {});
+          }
+          const entries = await parseZipEntries(file);
+          const metaEntry = entries.find((e) => e.name === "viewer_data.json");
+          if (!metaEntry) throw new Error("備份包內缺少 viewer_data.json，請確認選取的是第四階段產出的 .zip 檔。");
+
+          const metaBuf = await readZipEntryBuffer(file, metaEntry);
+          const viewerData = JSON.parse(new TextDecoder("utf-8").decode(metaBuf));
+          const chatroomKey = viewerData.chatroom || "doran";
+
+          // 清除同名舊資料，寫入新備份
+          await idbDeleteChatroom(chatroomKey);
+
+          const assetEntries = entries.filter((e) => e.name !== "viewer_data.json");
+          let batch = [];
+          let totalStoredBytes = 0;
+          let hasRawInPack = false;
+
+          for (let i = 0; i < assetEntries.length; i++) {
+            const ent = assetEntries[i];
+            if (ent.name.startsWith("raw_pages/")) hasRawInPack = true;
+            const buf = await readZipEntryBuffer(file, ent);
+            totalStoredBytes += buf.byteLength;
+            const blob = new Blob([buf], { type: guessMime(ent.name) });
+            batch.push([`${chatroomKey}::${ent.name}`, blob]);
+
+            if (batch.length >= 12 || i === assetEntries.length - 1) {
+              await idbPutBlobBatch(batch);
+              batch = [];
+              const pct = Math.round(((i + 1) / assetEntries.length) * 95) + 4;
+              el("vaultProgFill").style.width = pct + "%";
+              el("vaultStatus").textContent = `正在寫入手機本機私密儲存區：${i + 1} / ${assetEntries.length} 個檔案（${(totalStoredBytes / 1048576).toFixed(1)} MB）...`;
+            }
+          }
+
+          viewerData._vault_has_raw = hasRawInPack;
+          viewerData._vault_size_mb = Number((totalStoredBytes / 1048576).toFixed(1));
+          viewerData._vault_imported_at = new Date().toISOString();
+          await idbPutPack({
+            chatroom: chatroomKey,
+            title: viewerData.chatroom_title || chatroomKey,
+            range_start: viewerData.range_start || "",
+            range_end: viewerData.range_end || "",
+            pages_count: viewerData.pages_count || 0,
+            has_raw: hasRawInPack,
+            size_mb: viewerData._vault_size_mb,
+            viewer_data: viewerData,
+          });
+
+          el("vaultProgFill").style.width = "100%";
+          el("vaultStatus").textContent = "✅ 匯入完成！正在開啟離線聊天室...";
+          setTimeout(() => {
+            el("vaultScreen").classList.remove("show");
+            bootViewer(viewerData, "vault", chatroomKey);
+          }, 350);
+        } catch (err) {
+          el("vaultStatus").textContent = "❌ 匯入失敗：" + err.message;
+        } finally {
+          el("btnPickZip").disabled = false;
+        }
+      }
+
+      el("btnPickZip").onclick = () => el("zipFileInput").click();
+      el("zipFileInput").onchange = (e) => {
+        const f = e.target.files && e.target.files[0];
+        if (f) importZipToVault(f);
+        e.target.value = "";
+      };
+
+      async function openVaultManager(canClose) {
+        el("btnVaultClose").style.display = canClose ? "block" : "none";
+        el("vaultProg").classList.remove("show");
+        el("vaultStatus").textContent = "";
+        const packs = await idbGetAllPacks();
+        const box = el("vaultSavedList");
+        box.innerHTML = "";
+        if (packs.length) {
+          const title = document.createElement("div");
+          title.style.cssText = "font-size:12.5px;color:#94a3b8;margin-bottom:4px;";
+          title.textContent = "已存在此手機瀏覽器內的離線聊天室：";
+          box.appendChild(title);
+          packs.forEach((pk) => {
+            const row = document.createElement("div");
+            row.className = "vault-item";
+            const info = document.createElement("div");
+            info.innerHTML = `<div style="font-weight:700;font-size:13.5px;"></div><div style="font-size:11.5px;color:#94a3b8;"></div>`;
+            info.children[0].textContent = `${pk.title} (${pk.pages_count} 頁)`;
+            info.children[1].textContent = `${pk.range_start} ~ ${pk.range_end} · ${pk.size_mb} MB ${pk.has_raw ? "· 含1:1原圖" : "· 輕量閱讀包"}`;
+            const acts = document.createElement("div");
+            acts.style.cssText = "display:flex;gap:6px;";
+            const bOpen = document.createElement("button");
+            bOpen.className = "btn btn-accent";
+            bOpen.textContent = "開啟";
+            bOpen.onclick = () => {
+              el("vaultScreen").classList.remove("show");
+              bootViewer(pk.viewer_data, "vault", pk.chatroom);
+            };
+            const bDel = document.createElement("button");
+            bDel.className = "btn btn-danger";
+            bDel.textContent = "刪除";
+            bDel.onclick = async () => {
+              if (!confirm(`確定要從此手機移除「${pk.title}」的本機快取？（不會影響電腦或雲端硬碟備份）`)) return;
+              await idbDeleteChatroom(pk.chatroom);
+              openVaultManager(false);
+            };
+            acts.appendChild(bOpen);
+            acts.appendChild(bDel);
+            row.appendChild(info);
+            row.appendChild(acts);
+            box.appendChild(row);
+          });
+        }
+        el("vaultScreen").classList.add("show");
+      }
+
+      el("btnVaultClose").onclick = () => el("vaultScreen").classList.remove("show");
+
+      // ==================== 聊天室主檢視引擎（共用：本機直開 + 方案 A Vault） ====================
+      let activeViewerCleanup = null;
+
+      async function bootViewer(DATA, sourceMode, vaultChatroom) {
+        if (activeViewerCleanup) activeViewerCleanup();
+
+        const viewport = el("phoneViewport");
+        const scroller = el("chatScroller");
+        const stream = el("chatStream");
+        const slider = el("timelineSlider");
+        const toastBox = el("toastBox");
+        const scrubBubble = el("scrubBubble");
+
+        // 重置 DOM（保留 jumpHighlight）
+        stream.innerHTML = '<div class="jump-highlight" id="jumpHighlight"></div>';
+        const jumpHighlight = el("jumpHighlight");
+
+        const isVault = sourceMode === "vault";
+        el("btnDeskVault").style.display = isVault ? "inline-flex" : "none";
+        el("btnHdrVault").style.display = isVault ? "inline-flex" : "none";
+        el("btnDeskVault").onclick = () => openVaultManager(true);
+        el("btnHdrVault").onclick = () => openVaultManager(true);
+
+        const activeBlobUrls = new Map();
+        async function resolveAssetUrl(relPath) {
+          if (!isVault) return relPath;
+          const key = `${vaultChatroom}::${relPath}`;
+          if (activeBlobUrls.has(key)) return activeBlobUrls.get(key);
+          const blob = await idbGetBlob(key);
+          if (!blob) return "";
+          const url = URL.createObjectURL(blob);
+          activeBlobUrls.set(key, url);
+          return url;
+        }
+        function releaseAssetUrl(relPath) {
+          if (!isVault) return;
+          const key = `${vaultChatroom}::${relPath}`;
+          if (activeBlobUrls.has(key)) {
+            URL.revokeObjectURL(activeBlobUrls.get(key));
+            activeBlobUrls.delete(key);
+          }
+        }
+
+        let viewMode = DATA.has_fixed_bg ? "fixed_bg" : "raw_stitch";
+        let currentScale = 1;
+        let isScrubbing = false;
+        let rafPending = false;
+        let toastTimer = null;
+        let highlightTimer = null;
+        let currentRawChronoIdx = 0;
+
+        const tileSlots = [];
+        const tiles = DATA.tiles || [];
+        const dateIndex = (DATA.date_index || []).slice().sort((a, b) => a.iso_date.localeCompare(b.iso_date));
+        const pageMap = DATA.page_map || [];
+
+        document.title = `${DATA.chatroom_title || DATA.chatroom}｜b.stage POP 離線聊天室`;
+        el("sbTitle").textContent = `${DATA.chatroom_title || DATA.chatroom} 離線聊天室`;
+        el("hdrTitle").textContent = DATA.chatroom_title || DATA.chatroom;
+        el("hdrSubtitle").textContent = DATA.chatroom_subtitle || "離線保存版";
+        el("sbMeta").textContent =
+          `日期範圍：${DATA.range_start || "--"} ～ ${DATA.range_end || "--"} ｜ ${DATA.pages_count} 頁 · ${dateIndex.length} 個索引日期`;
+        el("scrubLeftInfo").textContent = `起點：${DATA.range_start || "--"}`;
+        el("scrubRightInfo").textContent = `終點：${DATA.range_end || "--"}`;
+
+        if (DATA.has_fixed_bg && DATA.fixed_bg_path) {
+          const bgUrl = await resolveAssetUrl(DATA.fixed_bg_path);
+          if (bgUrl) el("fixedBgLayer").style.backgroundImage = `url("${bgUrl}")`;
+        }
+
+        if (dateIndex.length > 0) {
+          const minD = dateIndex[0].iso_date;
+          const maxD = dateIndex[dateIndex.length - 1].iso_date;
+          el("deskDateInput").min = minD; el("deskDateInput").max = maxD; el("deskDateInput").value = maxD;
+          el("mobDateInput").min = minD; el("mobDateInput").max = maxD; el("mobDateInput").value = maxD;
+        }
+
+        function showToast(msg, isWarn = false, duration = 4200) {
+          clearTimeout(toastTimer);
+          toastBox.textContent = msg;
+          toastBox.className = "toast show" + (isWarn ? " warn" : "");
+          toastTimer = setTimeout(() => { toastBox.className = "toast" + (isWarn ? " warn" : ""); }, duration);
+        }
+
+        function layoutTiles(preserveCanvasY = null) {
+          const w = stream.clientWidth || viewport.clientWidth || 420;
+          const prevScale = currentScale;
+          const anchorCanvasY = preserveCanvasY !== null ? preserveCanvasY : (prevScale > 0 ? scroller.scrollTop / prevScale : 0);
+          currentScale = w / DATA.canvas_width;
+          tileSlots.forEach((slotObj) => {
+            slotObj.el.style.height = (slotObj.tile.h * currentScale).toFixed(3) + "px";
+          });
+          if (preserveCanvasY !== null || prevScale !== 1) {
+            scroller.scrollTop = anchorCanvasY * currentScale;
+          }
+        }
+
+        function tileRelPath(tile) {
+          return viewMode === "fixed_bg" ? tile.fg : tile.raw;
+        }
+
+        async function loadSlot(slotObj) {
+          const rel = tileRelPath(slotObj.tile);
+          if (slotObj.loadedRel === rel && slotObj.img.getAttribute("src")) return;
+          const prevRel = slotObj.loadedRel;
+          slotObj.loadedRel = rel;
+          const url = await resolveAssetUrl(rel);
+          if (slotObj.loadedRel === rel && url) {
+            slotObj.img.src = url;
+          }
+          if (prevRel && prevRel !== rel) releaseAssetUrl(prevRel);
+        }
+
+        function unloadSlot(slotObj) {
+          if (!slotObj.loadedRel) return;
+          const prevRel = slotObj.loadedRel;
+          slotObj.loadedRel = "";
+          slotObj.img.removeAttribute("src");
+          releaseAssetUrl(prevRel);
+        }
+
+        const observer = new IntersectionObserver((entries) => {
+          entries.forEach((entry) => {
+            const slotObj = tileSlots[Number(entry.target.dataset.idx)];
+            if (slotObj && entry.isIntersecting) loadSlot(slotObj);
+          });
+        }, { root: scroller, rootMargin: "2200px 0px 2200px 0px" });
+
+        function recycleFarTiles() {
+          const curTop = scroller.scrollTop;
+          const viewH = scroller.clientHeight || 800;
+          tileSlots.forEach((slotObj) => {
+            const topPx = slotObj.tile.y_start * currentScale;
+            const botPx = slotObj.tile.y_end * currentScale;
+            const dist = Math.max(0, curTop - botPx, topPx - (curTop + viewH));
+            if (dist < 2400) loadSlot(slotObj);
+            else if (dist > 5600 && slotObj.loadedRel) unloadSlot(slotObj);
+          });
+        }
+
+        tiles.forEach((tile, idx) => {
+          const div = document.createElement("div");
+          div.className = "tile-slot";
+          div.dataset.idx = String(idx);
+          const img = document.createElement("img");
+          img.decoding = "async";
+          img.alt = "";
+          div.appendChild(img);
+          stream.appendChild(div);
+          const slotObj = { tile, el: div, img, loadedRel: "" };
+          tileSlots.push(slotObj);
+          observer.observe(div);
+        });
+
+        layoutTiles(0);
+
+        function applyViewMode(newMode) {
+          if (newMode === "fixed_bg" && !DATA.has_fixed_bg) {
+            showToast("目前僅提供原始拼接模式。", true);
+            return;
+          }
+          const savedScrollTop = scroller.scrollTop;
+          viewMode = newMode;
+          const isFixed = viewMode === "fixed_bg";
+          viewport.classList.toggle("mode-fixed", isFixed);
+          viewport.classList.toggle("mode-raw", !isFixed);
+          el("hdrModeLabel").textContent = isFixed ? "固定背景" : "原始拼接";
+          el("btnHdrMode").textContent = isFixed ? "🐶 固定背景" : "🧩 原始拼接";
+          el("btnHdrMode").classList.toggle("active", isFixed);
+          el("btnDeskMode").textContent = isFixed ? "🐶 固定背景（點此切原始拼接）" : "🧩 原始拼接（點此切固定背景）";
+
+          tileSlots.forEach((slotObj) => { if (slotObj.loadedRel) loadSlot(slotObj); });
+          scroller.scrollTop = savedScrollTop;
+          recycleFarTiles();
+          showToast(isFixed ? "已切換「🐶 固定背景無接縫模式」（已保留目前位置）" : "已切換「🧩 原始拼接核對模式」（已保留目前位置）", false, 2400);
+        }
+
+        el("btnHdrMode").onclick = () => applyViewMode(viewMode === "fixed_bg" ? "raw_stitch" : "fixed_bg");
+        el("btnDeskMode").onclick = () => applyViewMode(viewMode === "fixed_bg" ? "raw_stitch" : "fixed_bg");
+        el("btnDeskWidth").onclick = () => {
+          const cy = scroller.scrollTop / currentScale;
+          const wide = viewport.classList.toggle("wide-mode");
+          el("btnDeskWidth").textContent = wide ? "📱 手機寬度" : "↔ 寬版";
+          requestAnimationFrame(() => { layoutTiles(cy); recycleFarTiles(); });
+        };
+
+        const onResize = () => {
+          const cy = scroller.scrollTop / currentScale;
+          layoutTiles(cy);
+          recycleFarTiles();
+        };
+        window.addEventListener("resize", onResize);
+
+        function findDateForCanvasY(canvasY) {
+          if (!dateIndex.length) return null;
+          let lo = 0, hi = dateIndex.length - 1, ans = dateIndex[0];
+          while (lo <= hi) {
+            const mid = (lo + hi) >> 1;
+            if (dateIndex[mid].canvas_y <= canvasY + 180) { ans = dateIndex[mid]; lo = mid + 1; }
+            else hi = mid - 1;
+          }
+          return ans;
+        }
+
+        function findPageIdxForCanvasY(canvasY) {
+          if (!pageMap.length) return 0;
+          let lo = 0, hi = pageMap.length - 1, ans = 0;
+          while (lo <= hi) {
+            const mid = (lo + hi) >> 1;
+            if (pageMap[mid].y_start <= canvasY) { ans = mid; lo = mid + 1; }
+            else hi = mid - 1;
+          }
+          return ans;
+        }
+
+        function syncIndicators() {
+          const maxScroll = Math.max(1, scroller.scrollHeight - scroller.clientHeight);
+          if (!isScrubbing) slider.value = String(Math.round((scroller.scrollTop / maxScroll) * 10000));
+          const midCanvasY = (scroller.scrollTop + scroller.clientHeight * 0.25) / currentScale;
+          const dObj = findDateForCanvasY(midCanvasY);
+          const pIdx = findPageIdxForCanvasY(midCanvasY);
+          const pObj = pageMap[pIdx];
+          if (dObj) {
+            el("liveDateChip").textContent = dObj.iso_date;
+            document.querySelectorAll(".day-pill").forEach((b) => b.classList.toggle("active", b.dataset.date === dObj.iso_date));
+          }
+          if (pObj) el("scrubCenterInfo").textContent = `時序第 ${pIdx + 1} / ${pageMap.length} 頁`;
+          recycleFarTiles();
+        }
+
+        const onScroll = () => {
+          if (rafPending) return;
+          rafPending = true;
+          requestAnimationFrame(() => { rafPending = false; syncIndicators(); });
+        };
+        scroller.addEventListener("scroll", onScroll);
+
+        slider.oninput = () => {
+          isScrubbing = true;
+          const ratio = Number(slider.value) / 10000;
+          const maxScroll = Math.max(1, scroller.scrollHeight - scroller.clientHeight);
+          const targetTop = ratio * maxScroll;
+          scroller.scrollTop = targetTop;
+          const cy = (targetTop + scroller.clientHeight * 0.25) / currentScale;
+          const dObj = findDateForCanvasY(cy);
+          const pIdx = findPageIdxForCanvasY(cy);
+          scrubBubble.textContent = `📅 ${dObj ? dObj.iso_date : "--"} ｜ 第 ${pIdx + 1} / ${pageMap.length} 頁`;
+          scrubBubble.classList.add("show");
+        };
+        const endScrub = () => {
+          isScrubbing = false;
+          setTimeout(() => scrubBubble.classList.remove("show"), 700);
+          syncIndicators();
+        };
+        slider.onchange = endScrub;
+        slider.onpointerup = endScrub;
+        slider.ontouchend = endScrub;
+
+        el("btnJumpStart").onclick = () => { scroller.scrollTop = 0; syncIndicators(); showToast("已跳轉至最早訊息起點", false, 2000); };
+        el("btnJumpEnd").onclick = () => { scroller.scrollTop = scroller.scrollHeight; syncIndicators(); showToast("已跳轉至最新訊息終點", false, 2000); };
+
+        // 日期月份清單
+        const byMonth = {};
+        dateIndex.forEach((d) => {
+          const ym = d.iso_date.slice(0, 7);
+          if (!byMonth[ym]) byMonth[ym] = [];
+          byMonth[ym].push(d);
+        });
+        const months = Object.keys(byMonth).sort();
+        ["deskDateList", "mobDateList"].forEach((cid) => {
+          const box = el(cid);
+          box.innerHTML = "";
+          months.forEach((ym) => {
+            const grp = document.createElement("div"); grp.className = "month-group";
+            const mt = document.createElement("div"); mt.className = "month-title";
+            mt.textContent = `${ym}（${byMonth[ym].length} 天有紀錄）`;
+            grp.appendChild(mt);
+            const pills = document.createElement("div"); pills.className = "day-pills";
+            byMonth[ym].forEach((d) => {
+              const b = document.createElement("button");
+              b.className = "day-pill"; b.dataset.date = d.iso_date;
+              b.textContent = d.iso_date.slice(5); b.title = `${d.iso_date} (${d.label})`;
+              b.onclick = () => { jumpToDate(d.iso_date); el("dateModal").classList.remove("open"); };
+              pills.appendChild(b);
+            });
+            grp.appendChild(pills); box.appendChild(grp);
+          });
+        });
+
+        function scrollToDateRecord(rec) {
+          scroller.scrollTop = Math.max(0, rec.canvas_y * currentScale - 24);
+          syncIndicators();
+          jumpHighlight.style.top = Math.max(0, rec.canvas_y * currentScale - 12) + "px";
+          jumpHighlight.classList.add("show");
+          clearTimeout(highlightTimer);
+          highlightTimer = setTimeout(() => jumpHighlight.classList.remove("show"), 2600);
+        }
+
+        function jumpToDate(isoDate) {
+          if (!isoDate || !dateIndex.length) { showToast("目前沒有日期索引。", true); return; }
+          el("deskDateInput").value = isoDate; el("mobDateInput").value = isoDate;
+          const exact = dateIndex.find((d) => d.iso_date === isoDate);
+          if (exact) { scrollToDateRecord(exact); showToast(`📅 已跳轉至 ${exact.iso_date}（${exact.label}）`, false, 3000); return; }
+          const nextRec = dateIndex.find((d) => d.iso_date > isoDate);
+          if (nextRec) { scrollToDateRecord(nextRec); showToast(`ℹ️ ${isoDate} 沒有訊息索引，已自動跳轉至下一個有紀錄的日期：${nextRec.iso_date}（${nextRec.label}）`, true, 5200); return; }
+          const lastRec = dateIndex[dateIndex.length - 1];
+          scrollToDateRecord(lastRec);
+          showToast(`ℹ️ ${isoDate} 之後沒有更晚的訊息紀錄，已停留在最後有紀錄的日期：${lastRec.iso_date}（${lastRec.label}）`, true, 5200);
+        }
+
+        el("deskDateGo").onclick = () => jumpToDate(el("deskDateInput").value);
+        el("deskDateInput").onchange = () => jumpToDate(el("deskDateInput").value);
+        el("mobDateGo").onclick = () => { jumpToDate(el("mobDateInput").value); el("dateModal").classList.remove("open"); };
+        el("btnMobDate").onclick = () => el("dateModal").classList.add("open");
+        el("btnCloseDateModal").onclick = () => el("dateModal").classList.remove("open");
+        el("dateModal").onclick = (e) => { if (e.target === el("dateModal")) el("dateModal").classList.remove("open"); };
+
+        let activeRawModalBlobUrl = "";
+        async function openRawByIndex(idx) {
+          if (!pageMap.length) return;
+          currentRawChronoIdx = Math.max(0, Math.min(pageMap.length - 1, idx));
+          const p = pageMap[currentRawChronoIdx];
+          el("rawModalTitle").textContent = `原圖核對｜時序第 ${currentRawChronoIdx + 1}/${pageMap.length} 頁（${p.filename}）`;
+          el("rawImgWrap").classList.remove("zoomed");
+          if (activeRawModalBlobUrl) { URL.revokeObjectURL(activeRawModalBlobUrl); activeRawModalBlobUrl = ""; }
+
+          let imgUrl = "";
+          let noteText = "";
+          if (!isVault) {
+            imgUrl = p.raw_rel_path;
+          } else {
+            const rawBlob = await idbGetBlob(`${vaultChatroom}::raw_pages/${p.filename}`);
+            if (rawBlob) {
+              activeRawModalBlobUrl = URL.createObjectURL(rawBlob);
+              imgUrl = activeRawModalBlobUrl;
+            } else {
+              // 輕量閱讀包未含 raw_pages 時，改顯示對應位置的原始拼接切塊供核對
+              const midY = (p.y_start + p.y_end) / 2;
+              const hitTile = tiles.find((t) => midY >= t.y_start && midY <= t.y_end) || tiles[0];
+              if (hitTile) {
+                const tBlob = await idbGetBlob(`${vaultChatroom}::${hitTile.raw}`);
+                if (tBlob) { activeRawModalBlobUrl = URL.createObjectURL(tBlob); imgUrl = activeRawModalBlobUrl; }
+              }
+              noteText = "目前匯入的是輕量閱讀包（未含 179 張原始 PNG），以下顯示對應位置的原始拼接圖供參考。若需在手機離線檢視 1:1 原始截圖，請匯入 doran_mobile_pack_full_raw.zip。";
+            }
+          }
+
+          if (noteText) { el("rawModeNote").style.display = "block"; el("rawModeNote").textContent = noteText; }
+          else { el("rawModeNote").style.display = "none"; }
+
+          el("rawModalImg").src = imgUrl;
+          el("btnRawOpenTab").href = imgUrl || "#";
+
+          const kv = el("rawModalMeta");
+          kv.innerHTML = "";
+          [
+            ["原圖檔名", `${p.filename}（原始擷取第 ${p.page_seq} 頁）`],
+            ["擷取時間", p.capture_time || "-"],
+            ["圖片尺寸", `${p.width} × ${p.height} px`],
+            ["SHA-256", p.sha256 || "-"],
+          ].forEach(([k, v]) => {
+            const dk = document.createElement("div"); dk.className = "k"; dk.textContent = k;
+            const dv = document.createElement("div"); dv.className = "v"; dv.textContent = v;
+            kv.appendChild(dk); kv.appendChild(dv);
+          });
+          el("btnRawPrev").disabled = currentRawChronoIdx <= 0;
+          el("btnRawNext").disabled = currentRawChronoIdx >= pageMap.length - 1;
+          el("rawModal").classList.add("open");
+        }
+
+        function openCurrentRaw(customY = null) {
+          const cy = customY !== null ? customY : (scroller.scrollTop + scroller.clientHeight * 0.42) / currentScale;
+          openRawByIndex(findPageIdxForCanvasY(cy));
+        }
+
+        el("btnHdrRaw").onclick = () => openCurrentRaw();
+        el("btnDeskRaw").onclick = () => openCurrentRaw();
+        el("btnRawPrev").onclick = () => openRawByIndex(currentRawChronoIdx - 1);
+        el("btnRawNext").onclick = () => openRawByIndex(currentRawChronoIdx + 1);
+        el("btnRawZoom").onclick = () => el("rawImgWrap").classList.toggle("zoomed");
+        el("rawImgWrap").onclick = () => el("rawImgWrap").classList.toggle("zoomed");
+        el("btnCloseRawModal").onclick = () => el("rawModal").classList.remove("open");
+        el("rawModal").onclick = (e) => { if (e.target === el("rawModal")) el("rawModal").classList.remove("open"); };
+        stream.ondblclick = (e) => {
+          const rect = stream.getBoundingClientRect();
+          openCurrentRaw((e.clientY - rect.top) / currentScale);
+        };
+
+        requestAnimationFrame(() => {
+          scroller.scrollTop = scroller.scrollHeight;
+          syncIndicators();
+        });
+
+        activeViewerCleanup = () => {
+          observer.disconnect();
+          window.removeEventListener("resize", onResize);
+          scroller.removeEventListener("scroll", onScroll);
+          activeBlobUrls.forEach((u) => URL.revokeObjectURL(u));
+          activeBlobUrls.clear();
+        };
+      }
+
+      // ==================== 啟動自動判斷（電腦本機直開 vs GitHub Pages 方案 A） ====================
+      (async function init() {
+        if (window.BSTAGE_VIEWER_DATA) {
+          await bootViewer(window.BSTAGE_VIEWER_DATA, "local", "");
+          return;
+        }
+        try {
+          const packs = await idbGetAllPacks();
+          if (packs.length > 0) {
+            const latest = packs.sort((a, b) => (b.viewer_data?._vault_imported_at || "").localeCompare(a.viewer_data?._vault_imported_at || ""))[0];
+            await bootViewer(latest.viewer_data, "vault", latest.chatroom);
+          } else {
+            await openVaultManager(false);
+          }
+        } catch (err) {
+          el("vaultStatus").textContent = "無法開啟本機儲存空間（請確認未開啟無痕模式）：" + err.message;
+          el("vaultScreen").classList.add("show");
+        }
+      })();
+    })();
+  </script>
+</body>
+</html>
